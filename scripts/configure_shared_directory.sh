@@ -50,10 +50,10 @@ configure_shared_directory() {
 
   step "6/9 - Applying ACLs for full access for group $SHARE_GROUP..."
   setfacl -b "$shared_dir" 2>/dev/null || true
-  if ! setfacl -R -m g:"$SHARE_GROUP":rwx "$shared_dir" 2>/dev/null; then
+  if ! setfacl -R -m g:"$SHARE_GROUP":rwx -m m::rwx "$shared_dir" 2>/dev/null; then
     warn 'No existing files to apply ACLs to, or there was a minor error.'
   fi
-  if ! setfacl -d -R -m g:"$SHARE_GROUP":rwx "$shared_dir"; then
+  if ! setfacl -d -R -m g:"$SHARE_GROUP":rwx -m m::rwx "$shared_dir"; then
     error 'Could not apply default ACLs.'
     return 1
   fi
@@ -63,8 +63,10 @@ configure_shared_directory() {
   if [[ $file_count -gt 0 ]]; then
     info "Adjusting $file_count existing files/folders..."
     find "$shared_dir" ! -group "$SHARE_GROUP" -exec chown :"$SHARE_GROUP" {} + 2>/dev/null || true
-    find "$shared_dir" -type f -exec chmod g+rwx {} + 2>/dev/null || true
+    find "$shared_dir" -type f -exec chmod g+rwX {} + 2>/dev/null || true
     find "$shared_dir" -type d -exec chmod g+rwxs {} + 2>/dev/null || true
+    find "$shared_dir" -exec setfacl -m g:"$SHARE_GROUP":rwx -m m::rwx {} + 2>/dev/null || true
+    find "$shared_dir" -type d -exec setfacl -d -m g:"$SHARE_GROUP":rwx -m m::rwx {} + 2>/dev/null || true
     ok 'Existing files adjusted.'
   fi
 
@@ -78,9 +80,10 @@ configure_shared_directory() {
     printf '%s\n' 'SHARED_DIR="${1:-$DEFAULT_SHARED_DIR}"'
     printf '%s\n' 'GROUP="${2:-$DEFAULT_GROUP}"'
     printf '%s\n' 'find "$SHARED_DIR" ! -group "$GROUP" -exec chown :"$GROUP" {} + 2>/dev/null'
-    printf '%s\n' 'find "$SHARED_DIR" -type f ! -perm -g=rwx -exec chmod g+rwx {} + 2>/dev/null'
+    printf '%s\n' 'find "$SHARED_DIR" -type f ! -perm -g=rw -exec chmod g+rwX {} + 2>/dev/null'
     printf '%s\n' 'find "$SHARED_DIR" -type d ! -perm -g=rwxs -exec chmod g+rwxs {} + 2>/dev/null'
-    printf '%s\n' 'setfacl -d -R -m g:"$GROUP":rwx "$SHARED_DIR" 2>/dev/null'
+    printf '%s\n' 'find "$SHARED_DIR" -exec setfacl -m g:"$GROUP":rwx -m m::rwx {} + 2>/dev/null'
+    printf '%s\n' 'find "$SHARED_DIR" -type d -exec setfacl -d -m g:"$GROUP":rwx -m m::rwx {} + 2>/dev/null'
   } > "$fix_script"
   chmod +x "$fix_script"
   ok "Fix script created at $fix_script"
