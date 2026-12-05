@@ -233,6 +233,38 @@ grep -Fq 'systemctl enable --now z-perms.timer' "$happy_log" || \
   fail 'timer was not enabled'
 grep -Fq 'pacman' "$happy_log" && fail 'smoke test invoked pacman' || true
 
+# ── Fix script: mask completa e idempotencia ───────────────────
+fix_script="$happy/usr/local/bin/fix_shared_dir_perms.sh"
+grep -Fq 'setfacl -m g:"$GROUP":rwx -m m::rwx' "$fix_script" || \
+  fail 'fix script does not repair the access ACL mask'
+grep -Fq 'setfacl -d -m g:"$GROUP":rwx -m m::rwx' "$fix_script" || \
+  fail 'fix script does not repair the default ACL mask'
+
+if command -v setfacl >/dev/null && command -v getfacl >/dev/null; then
+  # PATH real: los fixtures exportan stubs de getfacl/setfacl/chmod.
+  real_path="/usr/bin:/bin"
+  test_group="$(id -gn)"
+  acl_root="$TEST_ROOT/acl"
+  mkdir -p "$acl_root/sub"
+  printf 'x\n' > "$acl_root/file.txt"
+  chmod 640 "$acl_root/file.txt"; chmod 750 "$acl_root/sub"
+  # El problema real: entrada de grupo rwx pero mask recortada a r-x.
+  setfacl -m g:"$test_group":rwx -m m::r-x "$acl_root/file.txt" "$acl_root/sub"
+
+  PATH="$real_path" "$fix_script" "$acl_root" "$test_group"
+  PATH="$real_path" getfacl -p "$acl_root/file.txt" | grep -qx 'mask::rwx' || \
+    fail 'fix script left the file mask truncated'
+  PATH="$real_path" getfacl -p "$acl_root/sub" | grep -qx 'default:mask::rwx' || \
+    fail 'fix script left the default mask truncated'
+  [[ "$(PATH="$real_path" stat -c %a "$acl_root/sub")" == 2* ]] || \
+    fail 'fix script left the dir without setgid'
+
+  acl_before="$(PATH="$real_path" getfacl -R -p "$acl_root" 2>/dev/null)"
+  PATH="$real_path" "$fix_script" "$acl_root" "$test_group"
+  acl_after="$(PATH="$real_path" getfacl -R -p "$acl_root" 2>/dev/null)"
+  [[ "$acl_before" == "$acl_after" ]] || fail 'fix script is not idempotent'
+fi
+
 # ── No operand configures the default directory ────────────────
 default="$TEST_ROOT/default"
 default_log="$TEST_ROOT/default.log"
